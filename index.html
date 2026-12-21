@@ -1,0 +1,848 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+    <title>Warehouse 3D Explorer</title>
+
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        font-family: Arial, sans-serif;
+        background: #101827;
+        color: #f1f5f9;
+      }
+
+      header {
+        height: 60px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 20px;
+        background: #172338;
+        border-bottom: 1px solid #334155;
+      }
+
+      header h2 {
+        margin: 0;
+        font-size: 19px;
+      }
+
+      #status {
+        color: #93c5fd;
+        font-size: 13px;
+      }
+
+      #layout {
+        display: flex;
+        height: calc(100vh - 60px);
+        min-height: 400px;
+      }
+
+      aside {
+        width: 310px;
+        flex-shrink: 0;
+        background: #172338;
+        padding: 15px;
+        overflow-y: auto;
+        border-right: 1px solid #334155;
+      }
+
+      #viewer {
+        position: relative;
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        background: #e2e8f0;
+      }
+
+      #viewer canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+      }
+
+      input,
+      button {
+        font: inherit;
+      }
+
+      input[type="search"] {
+        width: 100%;
+        padding: 11px;
+        border: 1px solid #475569;
+        border-radius: 6px;
+        background: #0f172a;
+        color: white;
+        margin-bottom: 12px;
+      }
+
+      button {
+        cursor: pointer;
+        padding: 8px 10px;
+        border: 1px solid #475569;
+        border-radius: 5px;
+        background: #334155;
+        color: white;
+      }
+
+      button:hover {
+        background: #475569;
+      }
+
+      .buttons {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 7px;
+        margin-bottom: 15px;
+      }
+
+      #components {
+        margin-top: 10px;
+        max-height: 42vh;
+        overflow-y: auto;
+      }
+
+      .component {
+        display: block;
+        width: 100%;
+        text-align: left;
+        margin: 3px 0;
+        overflow-wrap: anywhere;
+        font-size: 12px;
+      }
+
+      .component.selected {
+        background: #0f766e;
+        border-color: #2dd4bf;
+      }
+
+      #details {
+        margin-top: 15px;
+        padding: 12px;
+        background: #0f172a;
+        border-radius: 6px;
+        font-size: 12px;
+        overflow-wrap: anywhere;
+      }
+
+      #details pre {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+
+      #hint {
+        position: absolute;
+        bottom: 15px;
+        left: 15px;
+        background: #172338e8;
+        color: white;
+        padding: 10px;
+        border-radius: 6px;
+        font-size: 12px;
+        pointer-events: none;
+      }
+
+      @media (max-width: 700px) {
+        #layout {
+          flex-direction: column-reverse;
+        }
+
+        aside {
+          width: 100%;
+          height: 42%;
+        }
+
+        #viewer {
+          height: 58%;
+          flex: none;
+        }
+
+        #hint {
+          font-size: 10px;
+        }
+      }
+    </style>
+
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js",
+          "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"
+        }
+      }
+    </script>
+  </head>
+
+  <body>
+    <header>
+      <h2>Warehouse 3D Explorer</h2>
+      <span id="status">Loading warehouse...</span>
+    </header>
+
+    <div id="layout">
+      <aside>
+        <h3>Warehouse Components</h3>
+
+        <input
+          id="search"
+          type="search"
+          placeholder="Search component or instance name"
+        />
+
+        <div class="buttons">
+          <button id="showAll">Show All</button>
+          <button id="hideSelected">Hide Selected</button>
+          <button id="isolate">Isolate</button>
+          <button id="resetCamera">Reset Camera</button>
+          <button id="focus">Focus Selected</button>
+          <button id="exportNames">Export CSV</button>
+          <button id="exportJSON">Export JSON</button>
+        </div>
+
+        <strong> Components (<span id="count">0</span>) </strong>
+
+        <div id="components"></div>
+
+        <div id="details">Click a component in the list or 3D model.</div>
+      </aside>
+
+      <main id="viewer">
+        <div id="hint">
+          Left drag: Rotate | Wheel: Zoom | Right drag: Pan | Click: Select
+        </div>
+      </main>
+    </div>
+
+    <script type="module">
+      import * as THREE from "three";
+
+      import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+
+      import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+
+      // ======================================
+      // 1. MODEL LOCATION
+      // ======================================
+
+      const MODEL_URL = "./models/warehouse.glb";
+
+      // ======================================
+      // 2. HTML ELEMENTS
+      // ======================================
+
+      const viewer = document.getElementById("viewer");
+
+      const status = document.getElementById("status");
+
+      const list = document.getElementById("components");
+
+      const details = document.getElementById("details");
+
+      const search = document.getElementById("search");
+
+      // ======================================
+      // 3. CREATE 3D SCENE
+      // ======================================
+
+      const scene = new THREE.Scene();
+
+      scene.background = new THREE.Color(0xe2e8f0);
+
+      const camera = new THREE.PerspectiveCamera(45, 1, 0.01, 100000);
+
+      const renderer = new THREE.WebGLRenderer({
+        antialias: true,
+      });
+
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+      viewer.prepend(renderer.domElement);
+
+      // ======================================
+      // 4. CAMERA CONTROLS
+      // ======================================
+
+      const controls = new OrbitControls(camera, renderer.domElement);
+
+      controls.enableDamping = true;
+
+      // ======================================
+      // 5. LIGHTING
+      // ======================================
+
+      scene.add(new THREE.HemisphereLight(0xffffff, 0x64748b, 2.2));
+
+      const sunlight = new THREE.DirectionalLight(0xffffff, 2.0);
+
+      sunlight.position.set(30, 70, 40);
+
+      scene.add(sunlight);
+
+      // ======================================
+      // 6. MODEL VARIABLES
+      // ======================================
+
+      const raycaster = new THREE.Raycaster();
+
+      const pointer = new THREE.Vector2();
+
+      let warehouse = null;
+
+      let selected = null;
+
+      let records = [];
+
+      let originalMaterials = new Map();
+
+      // ======================================
+      // 7. HIGHLIGHT MATERIAL
+      // ======================================
+
+      const highlightMaterial = new THREE.MeshStandardMaterial({
+        color: 0x00d4aa,
+        emissive: 0x007766,
+        emissiveIntensity: 0.3,
+        side: THREE.DoubleSide,
+      });
+
+      // ======================================
+      // 8. GET COMPONENT NAME
+      // ======================================
+
+      function displayName(obj) {
+        return obj.name && obj.name.trim() ? obj.name : `[Unnamed ${obj.type}]`;
+      }
+
+      // ======================================
+      // 9. EXTRACT COMPONENT HIERARCHY
+      // ======================================
+
+      function objectPath(obj) {
+        const names = [];
+
+        let current = obj;
+
+        while (current && current !== warehouse.parent) {
+          names.unshift(displayName(current));
+
+          if (current === warehouse) break;
+
+          current = current.parent;
+        }
+
+        return names.join(" / ");
+      }
+
+      // ======================================
+      // 10. EXTRACT COMPONENT INFORMATION
+      // ======================================
+
+      function getNodeMetadata(obj) {
+        return {
+          id: obj.id,
+
+          uuid: obj.uuid,
+
+          name: obj.name || "",
+
+          type: obj.type,
+
+          path: objectPath(obj),
+
+          parentName: obj.parent?.name || "",
+
+          userData: obj.userData || {},
+
+          meshName: obj.isMesh ? obj.name : "",
+
+          materialNames: obj.isMesh
+            ? Array.isArray(obj.material)
+              ? obj.material.map((m) => m.name || "")
+              : [obj.material?.name || ""]
+            : [],
+        };
+      }
+
+      // ======================================
+      // 11. EXTRACT ALL MODEL COMPONENTS
+      // ======================================
+
+      function buildRecords() {
+        records = [];
+
+        warehouse.traverse((obj) => {
+          records.push({
+            object: obj,
+
+            ...getNodeMetadata(obj),
+          });
+        });
+
+        document.getElementById("count").textContent = records.length;
+
+        renderList();
+      }
+
+      // ======================================
+      // 12. DISPLAY COMPONENT LIST
+      // ======================================
+
+      function renderList() {
+        const query = search.value.toLowerCase().trim();
+
+        list.innerHTML = "";
+
+        const filtered = records.filter((record) => {
+          return (
+            record.name +
+            " " +
+            record.path +
+            " " +
+            record.type +
+            " " +
+            JSON.stringify(record.userData)
+          )
+            .toLowerCase()
+            .includes(query);
+        });
+
+        filtered.slice(0, 1000).forEach((record) => {
+          const btn = document.createElement("button");
+
+          btn.className = "component";
+
+          if (record.object === selected) {
+            btn.classList.add("selected");
+          }
+
+          const depth = record.path.split(" / ").length - 1;
+
+          btn.style.paddingLeft = `${10 + Math.min(depth, 8) * 10}px`;
+
+          btn.textContent = `${record.type}: ${displayName(record.object)}`;
+
+          btn.title = record.path;
+
+          btn.onclick = () => {
+            selectObject(record.object);
+          };
+
+          list.appendChild(btn);
+        });
+
+        if (filtered.length > 1000) {
+          const note = document.createElement("p");
+
+          note.textContent = `Showing 1000 of ${filtered.length} matches. Refine your search.`;
+
+          list.appendChild(note);
+        }
+      }
+
+      // ======================================
+      // 13. RESTORE ORIGINAL MATERIALS
+      // ======================================
+
+      function restoreMaterials() {
+        for (const [mesh, material] of originalMaterials) {
+          mesh.material = material;
+        }
+
+        originalMaterials.clear();
+      }
+
+      // ======================================
+      // 14. SELECT AND HIGHLIGHT COMPONENT
+      // ======================================
+
+      function selectObject(obj) {
+        restoreMaterials();
+
+        selected = obj;
+
+        if (!obj) {
+          details.textContent = "No component selected.";
+
+          renderList();
+
+          return;
+        }
+
+        obj.traverse((child) => {
+          if (child.isMesh) {
+            originalMaterials.set(child, child.material);
+
+            child.material = highlightMaterial;
+          }
+        });
+
+        const data = getNodeMetadata(obj);
+
+        details.innerHTML = "";
+
+        const title = document.createElement("h3");
+
+        title.textContent = displayName(obj);
+
+        details.appendChild(title);
+
+        const pre = document.createElement("pre");
+
+        pre.textContent = JSON.stringify(data, null, 2);
+
+        details.appendChild(pre);
+
+        renderList();
+      }
+
+      // ======================================
+      // 15. ZOOM CAMERA TO COMPONENT
+      // ======================================
+
+      function fitCamera(obj) {
+        const box = new THREE.Box3().setFromObject(obj);
+
+        if (box.isEmpty()) return;
+
+        const size = box.getSize(new THREE.Vector3());
+
+        const center = box.getCenter(new THREE.Vector3());
+
+        const maxSize = Math.max(size.x, size.y, size.z, 0.01);
+
+        const distance =
+          (maxSize / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)))) *
+          1.7;
+
+        camera.position
+          .copy(center)
+          .add(new THREE.Vector3(distance * 0.8, distance * 0.6, distance));
+
+        camera.near = Math.max(distance / 10000, 0.001);
+
+        camera.far = Math.max(distance * 100, 1000);
+
+        camera.updateProjectionMatrix();
+
+        controls.target.copy(center);
+
+        controls.update();
+      }
+
+      // ======================================
+      // 16. SHOW ALL COMPONENTS
+      // ======================================
+
+      function showAll() {
+        if (!warehouse) return;
+
+        warehouse.traverse((obj) => {
+          obj.visible = true;
+        });
+
+        selectObject(null);
+      }
+
+      // ======================================
+      // 17. HIDE SELECTED COMPONENT
+      // ======================================
+
+      function hideSelected() {
+        if (!selected) return;
+
+        const obj = selected;
+
+        selectObject(null);
+
+        obj.visible = false;
+      }
+
+      // ======================================
+      // 18. ISOLATE SELECTED COMPONENT
+      // ======================================
+
+      function isolateSelected() {
+        if (!selected || !warehouse) return;
+
+        const target = selected;
+
+        warehouse.traverse((obj) => {
+          obj.visible = true;
+        });
+
+        const keep = new Set();
+
+        target.traverse((obj) => {
+          keep.add(obj);
+        });
+
+        let ancestor = target.parent;
+
+        while (ancestor) {
+          keep.add(ancestor);
+
+          ancestor = ancestor.parent;
+        }
+
+        warehouse.traverse((obj) => {
+          if (!keep.has(obj)) {
+            obj.visible = false;
+          }
+        });
+
+        fitCamera(target);
+      }
+
+      // ======================================
+      // 19. DOWNLOAD FILES
+      // ======================================
+
+      function downloadFile(filename, content, mime) {
+        const blob = new Blob([content], { type: mime });
+
+        const url = URL.createObjectURL(blob);
+
+        const a = document.createElement("a");
+
+        a.href = url;
+
+        a.download = filename;
+
+        a.click();
+
+        setTimeout(() => {
+          URL.revokeObjectURL(url);
+        }, 1000);
+      }
+
+      // ======================================
+      // 20. EXPORT CSV
+      // ======================================
+
+      function csvCell(value) {
+        return '"' + String(value ?? "").replaceAll('"', '""') + '"';
+      }
+
+      function exportCSV() {
+        const columns = [
+          "id",
+          "uuid",
+          "name",
+          "type",
+          "path",
+          "parentName",
+          "meshName",
+          "materialNames",
+          "userData",
+        ];
+
+        const lines = [columns.map(csvCell).join(",")];
+
+        for (const record of records) {
+          const values = columns.map((key) => {
+            const value = record[key];
+
+            return csvCell(
+              typeof value === "object" ? JSON.stringify(value) : value,
+            );
+          });
+
+          lines.push(values.join(","));
+        }
+
+        downloadFile(
+          "warehouse-components.csv",
+
+          lines.join("\r\n"),
+
+          "text/csv;charset=utf-8",
+        );
+      }
+
+      // ======================================
+      // 21. EXPORT JSON
+      // ======================================
+
+      function exportJSON() {
+        const data = records.map((record) => ({
+          id: record.id,
+
+          uuid: record.uuid,
+
+          name: record.name,
+
+          type: record.type,
+
+          path: record.path,
+
+          parentName: record.parentName,
+
+          meshName: record.meshName,
+
+          materialNames: record.materialNames,
+
+          userData: record.userData,
+        }));
+
+        downloadFile(
+          "warehouse-hierarchy.json",
+
+          JSON.stringify(data, null, 2),
+
+          "application/json",
+        );
+      }
+
+      // ======================================
+      // 22. CLICK ON 3D COMPONENT
+      // ======================================
+
+      renderer.domElement.addEventListener("pointerup", (event) => {
+        if (!warehouse) return;
+
+        if (event.button !== 0) return;
+
+        const rect = renderer.domElement.getBoundingClientRect();
+
+        pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+
+        pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+
+        raycaster.setFromCamera(pointer, camera);
+
+        const hits = raycaster
+          .intersectObject(warehouse, true)
+          .filter((hit) => hit.object.visible);
+
+        if (hits.length) {
+          let obj = hits[0].object;
+
+          while (
+            obj.parent &&
+            obj !== warehouse &&
+            (!obj.name || /^mesh_\d+$/i.test(obj.name))
+          ) {
+            obj = obj.parent;
+          }
+
+          selectObject(obj);
+        }
+      });
+
+      // ======================================
+      // 23. BUTTON ACTIONS
+      // ======================================
+
+      document.getElementById("showAll").onclick = showAll;
+
+      document.getElementById("hideSelected").onclick = hideSelected;
+
+      document.getElementById("isolate").onclick = isolateSelected;
+
+      document.getElementById("resetCamera").onclick = () => {
+        if (warehouse) fitCamera(warehouse);
+      };
+
+      document.getElementById("focus").onclick = () => {
+        if (selected) fitCamera(selected);
+      };
+
+      document.getElementById("exportNames").onclick = exportCSV;
+
+      document.getElementById("exportJSON").onclick = exportJSON;
+
+      // ======================================
+      // 24. SEARCH COMPONENTS
+      // ======================================
+
+      search.addEventListener("input", renderList);
+
+      // ======================================
+      // 25. LOAD THE GLB MODEL
+      // ======================================
+
+      const loader = new GLTFLoader();
+
+      loader.load(
+        MODEL_URL,
+
+        (gltf) => {
+          warehouse = gltf.scene;
+
+          scene.add(warehouse);
+
+          buildRecords();
+
+          fitCamera(warehouse);
+
+          status.textContent = `Loaded ${records.length} nodes`;
+        },
+
+        (xhr) => {
+          if (xhr.total) {
+            const percent = Math.round((xhr.loaded / xhr.total) * 100);
+
+            status.textContent = `Loading ${percent}%`;
+          } else {
+            status.textContent = `Loading ${Math.round(
+              xhr.loaded / 1024 / 1024,
+            )} MB`;
+          }
+        },
+
+        (error) => {
+          console.error("GLB loading error:", error);
+
+          status.textContent = "Failed to load model";
+
+          details.textContent =
+            "Check the model path, GLB format and browser console.";
+        },
+      );
+
+      // ======================================
+      // 26. RESPONSIVE VIEWPORT
+      // ======================================
+
+      function resize() {
+        const width = viewer.clientWidth;
+
+        const height = viewer.clientHeight;
+
+        if (!width || !height) return;
+
+        camera.aspect = width / height;
+
+        camera.updateProjectionMatrix();
+
+        renderer.setSize(width, height);
+      }
+
+      new ResizeObserver(resize).observe(viewer);
+
+      resize();
+
+      // ======================================
+      // 27. RENDER ANIMATION
+      // ======================================
+
+      function animate() {
+        requestAnimationFrame(animate);
+
+        controls.update();
+
+        renderer.render(scene, camera);
+      }
+
+      animate();
+    </script>
+  </body>
+</html>
