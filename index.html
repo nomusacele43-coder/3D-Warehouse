@@ -1,848 +1,437 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-
-    <title>Warehouse 3D Explorer</title>
-
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D Warehouse Live Data Dashboard</title>
     <style>
-      * {
-        box-sizing: border-box;
-      }
-
-      body {
-        margin: 0;
-        font-family: Arial, sans-serif;
-        background: #101827;
-        color: #f1f5f9;
-      }
-
-      header {
-        height: 60px;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        padding: 0 20px;
-        background: #172338;
-        border-bottom: 1px solid #334155;
-      }
-
-      header h2 {
-        margin: 0;
-        font-size: 19px;
-      }
-
-      #status {
-        color: #93c5fd;
-        font-size: 13px;
-      }
-
-      #layout {
-        display: flex;
-        height: calc(100vh - 60px);
-        min-height: 400px;
-      }
-
-      aside {
-        width: 310px;
-        flex-shrink: 0;
-        background: #172338;
-        padding: 15px;
-        overflow-y: auto;
-        border-right: 1px solid #334155;
-      }
-
-      #viewer {
-        position: relative;
-        flex: 1;
-        min-width: 0;
-        overflow: hidden;
-        background: #e2e8f0;
-      }
-
-      #viewer canvas {
-        display: block;
-        width: 100%;
-        height: 100%;
-      }
-
-      input,
-      button {
-        font: inherit;
-      }
-
-      input[type="search"] {
-        width: 100%;
-        padding: 11px;
-        border: 1px solid #475569;
-        border-radius: 6px;
-        background: #0f172a;
-        color: white;
-        margin-bottom: 12px;
-      }
-
-      button {
-        cursor: pointer;
-        padding: 8px 10px;
-        border: 1px solid #475569;
-        border-radius: 5px;
-        background: #334155;
-        color: white;
-      }
-
-      button:hover {
-        background: #475569;
-      }
-
-      .buttons {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: 7px;
-        margin-bottom: 15px;
-      }
-
-      #components {
-        margin-top: 10px;
-        max-height: 42vh;
-        overflow-y: auto;
-      }
-
-      .component {
-        display: block;
-        width: 100%;
-        text-align: left;
-        margin: 3px 0;
-        overflow-wrap: anywhere;
-        font-size: 12px;
-      }
-
-      .component.selected {
-        background: #0f766e;
-        border-color: #2dd4bf;
-      }
-
-      #details {
-        margin-top: 15px;
-        padding: 12px;
-        background: #0f172a;
-        border-radius: 6px;
-        font-size: 12px;
-        overflow-wrap: anywhere;
-      }
-
-      #details pre {
-        white-space: pre-wrap;
-        overflow-wrap: anywhere;
-      }
-
-      #hint {
-        position: absolute;
-        bottom: 15px;
-        left: 15px;
-        background: #172338e8;
-        color: white;
-        padding: 10px;
-        border-radius: 6px;
-        font-size: 12px;
-        pointer-events: none;
-      }
-
-      @media (max-width: 700px) {
-        #layout {
-          flex-direction: column-reverse;
+        body, html { 
+            margin: 0; 
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden; 
+            background-color: #0f172a;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
         }
-
-        aside {
-          width: 100%;
-          height: 42%;
+        #webgl-container {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
         }
-
-        #viewer {
-          height: 58%;
-          flex: none;
+        .instruction-banner {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(15, 23, 42, 0.85);
+            color: #cbd5e1;
+            padding: 10px 20px;
+            border-radius: 30px;
+            font-size: 13px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            z-index: 10;
+            pointer-events: none;
+            backdrop-filter: blur(6px);
         }
-
-        #hint {
-          font-size: 10px;
-        }
-      }
     </style>
-
-    <script type="importmap">
-      {
-        "imports": {
-          "three": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js",
-          "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"
-        }
-      }
-    </script>
-  </head>
-
-  <body>
-    <header>
-      <h2>Warehouse 3D Explorer</h2>
-      <span id="status">Loading warehouse...</span>
-    </header>
-
-    <div id="layout">
-      <aside>
-        <h3>Warehouse Components</h3>
-
-        <input
-          id="search"
-          type="search"
-          placeholder="Search component or instance name"
-        />
-
-        <div class="buttons">
-          <button id="showAll">Show All</button>
-          <button id="hideSelected">Hide Selected</button>
-          <button id="isolate">Isolate</button>
-          <button id="resetCamera">Reset Camera</button>
-          <button id="focus">Focus Selected</button>
-          <button id="exportNames">Export CSV</button>
-          <button id="exportJSON">Export JSON</button>
-        </div>
-
-        <strong> Components (<span id="count">0</span>) </strong>
-
-        <div id="components"></div>
-
-        <div id="details">Click a component in the list or 3D model.</div>
-      </aside>
-
-      <main id="viewer">
-        <div id="hint">
-          Left drag: Rotate | Wheel: Zoom | Right drag: Pan | Click: Select
-        </div>
-      </main>
-    </div>
-
-    <script type="module">
-      import * as THREE from "three";
-
-      import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-
-      import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-
-      // ======================================
-      // 1. MODEL LOCATION
-      // ======================================
-
-      const MODEL_URL = "./models/warehouse.glb";
-
-      // ======================================
-      // 2. HTML ELEMENTS
-      // ======================================
-
-      const viewer = document.getElementById("viewer");
-
-      const status = document.getElementById("status");
-
-      const list = document.getElementById("components");
-
-      const details = document.getElementById("details");
-
-      const search = document.getElementById("search");
-
-      // ======================================
-      // 3. CREATE 3D SCENE
-      // ======================================
-
-      const scene = new THREE.Scene();
-
-      scene.background = new THREE.Color(0xe2e8f0);
-
-      const camera = new THREE.PerspectiveCamera(45, 1, 0.01, 100000);
-
-      const renderer = new THREE.WebGLRenderer({
-        antialias: true,
-      });
-
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-
-      renderer.outputColorSpace = THREE.SRGBColorSpace;
-
-      viewer.prepend(renderer.domElement);
-
-      // ======================================
-      // 4. CAMERA CONTROLS
-      // ======================================
-
-      const controls = new OrbitControls(camera, renderer.domElement);
-
-      controls.enableDamping = true;
-
-      // ======================================
-      // 5. LIGHTING
-      // ======================================
-
-      scene.add(new THREE.HemisphereLight(0xffffff, 0x64748b, 2.2));
-
-      const sunlight = new THREE.DirectionalLight(0xffffff, 2.0);
-
-      sunlight.position.set(30, 70, 40);
-
-      scene.add(sunlight);
-
-      // ======================================
-      // 6. MODEL VARIABLES
-      // ======================================
-
-      const raycaster = new THREE.Raycaster();
-
-      const pointer = new THREE.Vector2();
-
-      let warehouse = null;
-
-      let selected = null;
-
-      let records = [];
-
-      let originalMaterials = new Map();
-
-      // ======================================
-      // 7. HIGHLIGHT MATERIAL
-      // ======================================
-
-      const highlightMaterial = new THREE.MeshStandardMaterial({
-        color: 0x00d4aa,
-        emissive: 0x007766,
-        emissiveIntensity: 0.3,
-        side: THREE.DoubleSide,
-      });
-
-      // ======================================
-      // 8. GET COMPONENT NAME
-      // ======================================
-
-      function displayName(obj) {
-        return obj.name && obj.name.trim() ? obj.name : `[Unnamed ${obj.type}]`;
-      }
-
-      // ======================================
-      // 9. EXTRACT COMPONENT HIERARCHY
-      // ======================================
-
-      function objectPath(obj) {
-        const names = [];
-
-        let current = obj;
-
-        while (current && current !== warehouse.parent) {
-          names.unshift(displayName(current));
-
-          if (current === warehouse) break;
-
-          current = current.parent;
-        }
-
-        return names.join(" / ");
-      }
-
-      // ======================================
-      // 10. EXTRACT COMPONENT INFORMATION
-      // ======================================
-
-      function getNodeMetadata(obj) {
-        return {
-          id: obj.id,
-
-          uuid: obj.uuid,
-
-          name: obj.name || "",
-
-          type: obj.type,
-
-          path: objectPath(obj),
-
-          parentName: obj.parent?.name || "",
-
-          userData: obj.userData || {},
-
-          meshName: obj.isMesh ? obj.name : "",
-
-          materialNames: obj.isMesh
-            ? Array.isArray(obj.material)
-              ? obj.material.map((m) => m.name || "")
-              : [obj.material?.name || ""]
-            : [],
-        };
-      }
-
-      // ======================================
-      // 11. EXTRACT ALL MODEL COMPONENTS
-      // ======================================
-
-      function buildRecords() {
-        records = [];
-
-        warehouse.traverse((obj) => {
-          records.push({
-            object: obj,
-
-            ...getNodeMetadata(obj),
-          });
-        });
-
-        document.getElementById("count").textContent = records.length;
-
-        renderList();
-      }
-
-      // ======================================
-      // 12. DISPLAY COMPONENT LIST
-      // ======================================
-
-      function renderList() {
-        const query = search.value.toLowerCase().trim();
-
-        list.innerHTML = "";
-
-        const filtered = records.filter((record) => {
-          return (
-            record.name +
-            " " +
-            record.path +
-            " " +
-            record.type +
-            " " +
-            JSON.stringify(record.userData)
-          )
-            .toLowerCase()
-            .includes(query);
-        });
-
-        filtered.slice(0, 1000).forEach((record) => {
-          const btn = document.createElement("button");
-
-          btn.className = "component";
-
-          if (record.object === selected) {
-            btn.classList.add("selected");
-          }
-
-          const depth = record.path.split(" / ").length - 1;
-
-          btn.style.paddingLeft = `${10 + Math.min(depth, 8) * 10}px`;
-
-          btn.textContent = `${record.type}: ${displayName(record.object)}`;
-
-          btn.title = record.path;
-
-          btn.onclick = () => {
-            selectObject(record.object);
-          };
-
-          list.appendChild(btn);
-        });
-
-        if (filtered.length > 1000) {
-          const note = document.createElement("p");
-
-          note.textContent = `Showing 1000 of ${filtered.length} matches. Refine your search.`;
-
-          list.appendChild(note);
-        }
-      }
-
-      // ======================================
-      // 13. RESTORE ORIGINAL MATERIALS
-      // ======================================
-
-      function restoreMaterials() {
-        for (const [mesh, material] of originalMaterials) {
-          mesh.material = material;
-        }
-
-        originalMaterials.clear();
-      }
-
-      // ======================================
-      // 14. SELECT AND HIGHLIGHT COMPONENT
-      // ======================================
-
-      function selectObject(obj) {
-        restoreMaterials();
-
-        selected = obj;
-
-        if (!obj) {
-          details.textContent = "No component selected.";
-
-          renderList();
-
-          return;
-        }
-
-        obj.traverse((child) => {
-          if (child.isMesh) {
-            originalMaterials.set(child, child.material);
-
-            child.material = highlightMaterial;
-          }
-        });
-
-        const data = getNodeMetadata(obj);
-
-        details.innerHTML = "";
-
-        const title = document.createElement("h3");
-
-        title.textContent = displayName(obj);
-
-        details.appendChild(title);
-
-        const pre = document.createElement("pre");
-
-        pre.textContent = JSON.stringify(data, null, 2);
-
-        details.appendChild(pre);
-
-        renderList();
-      }
-
-      // ======================================
-      // 15. ZOOM CAMERA TO COMPONENT
-      // ======================================
-
-      function fitCamera(obj) {
-        const box = new THREE.Box3().setFromObject(obj);
-
-        if (box.isEmpty()) return;
-
-        const size = box.getSize(new THREE.Vector3());
-
-        const center = box.getCenter(new THREE.Vector3());
-
-        const maxSize = Math.max(size.x, size.y, size.z, 0.01);
-
-        const distance =
-          (maxSize / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)))) *
-          1.7;
-
-        camera.position
-          .copy(center)
-          .add(new THREE.Vector3(distance * 0.8, distance * 0.6, distance));
-
-        camera.near = Math.max(distance / 10000, 0.001);
-
-        camera.far = Math.max(distance * 100, 1000);
-
-        camera.updateProjectionMatrix();
-
-        controls.target.copy(center);
-
-        controls.update();
-      }
-
-      // ======================================
-      // 16. SHOW ALL COMPONENTS
-      // ======================================
-
-      function showAll() {
-        if (!warehouse) return;
-
-        warehouse.traverse((obj) => {
-          obj.visible = true;
-        });
-
-        selectObject(null);
-      }
-
-      // ======================================
-      // 17. HIDE SELECTED COMPONENT
-      // ======================================
-
-      function hideSelected() {
-        if (!selected) return;
-
-        const obj = selected;
-
-        selectObject(null);
-
-        obj.visible = false;
-      }
-
-      // ======================================
-      // 18. ISOLATE SELECTED COMPONENT
-      // ======================================
-
-      function isolateSelected() {
-        if (!selected || !warehouse) return;
-
-        const target = selected;
-
-        warehouse.traverse((obj) => {
-          obj.visible = true;
-        });
-
-        const keep = new Set();
-
-        target.traverse((obj) => {
-          keep.add(obj);
-        });
-
-        let ancestor = target.parent;
-
-        while (ancestor) {
-          keep.add(ancestor);
-
-          ancestor = ancestor.parent;
-        }
-
-        warehouse.traverse((obj) => {
-          if (!keep.has(obj)) {
-            obj.visible = false;
-          }
-        });
-
-        fitCamera(target);
-      }
-
-      // ======================================
-      // 19. DOWNLOAD FILES
-      // ======================================
-
-      function downloadFile(filename, content, mime) {
-        const blob = new Blob([content], { type: mime });
-
-        const url = URL.createObjectURL(blob);
-
-        const a = document.createElement("a");
-
-        a.href = url;
-
-        a.download = filename;
-
-        a.click();
-
-        setTimeout(() => {
-          URL.revokeObjectURL(url);
-        }, 1000);
-      }
-
-      // ======================================
-      // 20. EXPORT CSV
-      // ======================================
-
-      function csvCell(value) {
-        return '"' + String(value ?? "").replaceAll('"', '""') + '"';
-      }
-
-      function exportCSV() {
-        const columns = [
-          "id",
-          "uuid",
-          "name",
-          "type",
-          "path",
-          "parentName",
-          "meshName",
-          "materialNames",
-          "userData",
+    <!-- Three.js CDN -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- GLTFLoader CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+    <!-- OrbitControls CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+</head>
+<body>
+
+
+
+    <!-- Container for 3D Viewport -->
+    <div id="webgl-container"></div>
+
+    <script>
+        // Complete database loaded from Logs.csv
+        const warehouseData = [
+            { Machine: "Inbound Holding Conveyor", JobCard: "675 4gyug", Description: "Proximity switch M8", Location: "Storage Unit B", Quantity: "1,00", Condition: "14.0", Comment: "Dead Spade" },
+            { Machine: "Bay Holding Conveyor", JobCard: "798454", Description: "SIMATIC ET 200SP, DIGITAL INPUT MODULE, DI 8X 24VDC STANDARD", Location: "Storage Unit B", Quantity: "12,00", Condition: "85.0", Comment: "Broken Conveyor Belt" },
+            { Machine: "Line Belt Conveyor", JobCard: "798454", Description: "SIMATIC DP, ELECTRON. MODULE F. ET 200SP, F-DI 8X24VDC HF", Location: "Storage Unit B", Quantity: "1,00", Condition: "65.0", Comment: "Standard Operation" },
+            { Machine: "Re-Route Conveyor", JobCard: "N/A", Description: "Diverter Roller Assembly", Location: "Storage Unit A", Quantity: "2,00", Condition: "72.0", Comment: "Routine Check" },
+            { Machine: "Scanner", JobCard: "1555", Description: "Barcode Laser Scanner Module", Location: "Control Room", Quantity: "1,00", Condition: "90.0", Comment: "Optimal" },
+            { Machine: "Scanner Conveyor", JobCard: "7985", Description: "Drive Motor Belt", Location: "Bay Area", Quantity: "1,00", Condition: "45.0", Comment: "Wear & Tear" },
+            { Machine: "Powerfashion Sorter Conveyor", JobCard: "N/A", Description: "Sorter Belt Unit", Location: "Sorting Zone", Quantity: "1,00", Condition: "89.0", Comment: "Normal" },
+            { Machine: "Inbound Sorter Conveyor", JobCard: "N/A", Description: "Inbound Roller Line", Location: "Receiving", Quantity: "1,00", Condition: "90.0", Comment: "Normal" },
+            { Machine: "Bay1 Inbound Conveyor", JobCard: "N/A", Description: "Bay 1 Feed Line", Location: "Bay 1", Quantity: "1,00", Condition: "15.0", Comment: "Check Roller" },
+            { Machine: "Bay2 Inbound Conveyor", JobCard: "N/A", Description: "Bay 2 Feed Line", Location: "Bay 2", Quantity: "1,00", Condition: "25.0", Comment: "Check Roller" },
+            { Machine: "Volumizer 1", JobCard: "N/A", Description: "Volumizer Unit 1", Location: "Main Floor", Quantity: "1,00", Condition: "30.0", Comment: "Operational" },
+            { Machine: "Volumizer 1 Conveyor", JobCard: "N/A", Description: "Volumizer 1 Feed Conveyor", Location: "Main Floor", Quantity: "1,00", Condition: "50.0", Comment: "Operational" },
+            { Machine: "Volumizer 1 Power Supply", JobCard: "N/A", Description: "Volumizer 1 PSU", Location: "Main Floor", Quantity: "1,00", Condition: "80.0", Comment: "Operational" },
+            { Machine: "Volumizer 2", JobCard: "N/A", Description: "Volumizer Unit 2", Location: "Main Floor", Quantity: "1,00", Condition: "20.0", Comment: "Operational" },
+            { Machine: "Volumizer 2 Conveyor", JobCard: "N/A", Description: "Volumizer 2 Feed Conveyor", Location: "Main Floor", Quantity: "1,00", Condition: "55.0", Comment: "Operational" },
+            { Machine: "Volumizer 2 Power Supply", JobCard: "N/A", Description: "Volumizer 2 PSU", Location: "Main Floor", Quantity: "1,00", Condition: "75.0", Comment: "Operational" }
         ];
 
-        const lines = [columns.map(csvCell).join(",")];
+        // 1. Setup Scene, Camera, and Renderer
+        const container = document.getElementById('webgl-container');
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x0f172a);
 
-        for (const record of records) {
-          const values = columns.map((key) => {
-            const value = record[key];
+        const camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.1, 2000);
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
 
-            return csvCell(
-              typeof value === "object" ? JSON.stringify(value) : value,
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 0.85;
+        container.appendChild(renderer.domElement);
+
+        const controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.05;
+
+        // Smooth camera zoom state
+        let isTransitioningCamera = false;
+        const desiredCameraPos = new THREE.Vector3();
+        const desiredTargetPos = new THREE.Vector3();
+
+        controls.addEventListener('start', () => {
+            isTransitioningCamera = false;
+        });
+
+        // 2. Balanced Lighting (prevents harsh white specular wash on the floor)
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.85);
+        scene.add(ambientLight);
+
+        const directionalLight = new THREE.DirectionalLight(0xffffff, 0.55);
+        directionalLight.position.set(10, 30, 20);
+        scene.add(directionalLight);
+
+        const backLight = new THREE.DirectionalLight(0xffffff, 0.25);
+        backLight.position.set(-10, -20, -15);
+        scene.add(backLight);
+
+        let warehouseModel = null;
+        const raycaster = new THREE.Raycaster();
+        const mouse = new THREE.Vector2();
+        let highlightedMeshes = [];
+
+        function collapseRepeatedPhrase(text = "") {
+            const cleaned = String(text)
+                .replace(/_/g, " ")
+                .replace(/#\d+/g, "")
+                .replace(/\(\d+\)/g, "")
+                .replace(/\s+/g, " ")
+                .trim();
+
+            if (!cleaned) return "";
+
+            const halfMatch = cleaned.match(/^(.+?)\s+\1$/i);
+            if (halfMatch) {
+                return halfMatch[1].trim();
+            }
+
+            const words = cleaned.split(" ");
+            if (words.length % 2 === 0) {
+                const mid = words.length / 2;
+                const firstHalf = words.slice(0, mid).join(" ");
+                const secondHalf = words.slice(mid).join(" ");
+                if (firstHalf.toLowerCase() === secondHalf.toLowerCase()) {
+                    return firstHalf;
+                }
+            }
+
+            const deduped = [];
+            for (const part of words) {
+                if (deduped.length === 0 || deduped[deduped.length - 1].toLowerCase() !== part.toLowerCase()) {
+                    deduped.push(part);
+                }
+            }
+
+            return deduped.join(" ");
+        }
+
+        function cleanInstanceName(raw = "") {
+            return collapseRepeatedPhrase(
+                String(raw).replace(/_\d+$/, "")
             );
-          });
-
-          lines.push(values.join(","));
         }
 
-        downloadFile(
-          "warehouse-components.csv",
-
-          lines.join("\r\n"),
-
-          "text/csv;charset=utf-8",
-        );
-      }
-
-      // ======================================
-      // 21. EXPORT JSON
-      // ======================================
-
-      function exportJSON() {
-        const data = records.map((record) => ({
-          id: record.id,
-
-          uuid: record.uuid,
-
-          name: record.name,
-
-          type: record.type,
-
-          path: record.path,
-
-          parentName: record.parentName,
-
-          meshName: record.meshName,
-
-          materialNames: record.materialNames,
-
-          userData: record.userData,
-        }));
-
-        downloadFile(
-          "warehouse-hierarchy.json",
-
-          JSON.stringify(data, null, 2),
-
-          "application/json",
-        );
-      }
-
-      // ======================================
-      // 22. CLICK ON 3D COMPONENT
-      // ======================================
-
-      renderer.domElement.addEventListener("pointerup", (event) => {
-        if (!warehouse) return;
-
-        if (event.button !== 0) return;
-
-        const rect = renderer.domElement.getBoundingClientRect();
-
-        pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
-
-        pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
-
-        raycaster.setFromCamera(pointer, camera);
-
-        const hits = raycaster
-          .intersectObject(warehouse, true)
-          .filter((hit) => hit.object.visible);
-
-        if (hits.length) {
-          let obj = hits[0].object;
-
-          while (
-            obj.parent &&
-            obj !== warehouse &&
-            (!obj.name || /^mesh_\d+$/i.test(obj.name))
-          ) {
-            obj = obj.parent;
-          }
-
-          selectObject(obj);
+        function normalizeName(str = "") {
+            return cleanInstanceName(str).toLowerCase().replace(/[^a-z0-9]/g, "");
         }
-      });
 
-      // ======================================
-      // 23. BUTTON ACTIONS
-      // ======================================
+        function getAncestorChain(obj) {
+            const chain = [];
+            let curr = obj;
+            while (curr && curr !== scene) {
+                if (curr.name && curr.name.trim() !== "") {
+                    chain.push(curr.name.trim());
+                }
+                curr = curr.parent;
+            }
+            return chain;
+        }
 
-      document.getElementById("showAll").onclick = showAll;
+        function getMatchScore(obj, targetKey) {
+            const chain = getAncestorChain(obj);
+            let bestScore = 0;
 
-      document.getElementById("hideSelected").onclick = hideSelected;
+            for (const rawName of chain) {
+                const norm = normalizeName(rawName);
+                if (!norm) continue;
 
-      document.getElementById("isolate").onclick = isolateSelected;
+                if (norm === targetKey) {
+                    return 3;
+                }
+                const escapedTarget = targetKey.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+                if (new RegExp("^" + escapedTarget + "\\d+$").test(norm) && bestScore < 2) {
+                    bestScore = 2;
+                }
+            }
 
-      document.getElementById("resetCamera").onclick = () => {
-        if (warehouse) fitCamera(warehouse);
-      };
+            return bestScore;
+        }
 
-      document.getElementById("focus").onclick = () => {
-        if (selected) fitCamera(selected);
-      };
+        function clearHighlights() {
+            highlightedMeshes.forEach(({ mesh, originalMaterial }) => {
+                if (mesh.material && mesh.material !== originalMaterial) {
+                    if (Array.isArray(mesh.material)) {
+                        mesh.material.forEach((m) => m.dispose());
+                    } else {
+                        mesh.material.dispose();
+                    }
+                }
+                mesh.material = originalMaterial;
+            });
+            highlightedMeshes = [];
+        }
 
-      document.getElementById("exportNames").onclick = exportCSV;
+        function applyEmissiveHighlight(material) {
+            const cloned = material.clone();
+            if (cloned.emissive) {
+                cloned.emissive.setHex(0x00e5ff);
+                cloned.emissiveIntensity = 0.85;
+            }
+            return cloned;
+        }
 
-      document.getElementById("exportJSON").onclick = exportJSON;
+        function zoomToBox(box, paddingFactor = 1.8) {
+            if (box.isEmpty()) return;
 
-      // ======================================
-      // 24. SEARCH COMPONENTS
-      // ======================================
+            const center = box.getCenter(new THREE.Vector3());
+            const size = box.getSize(new THREE.Vector3());
+            const maxDim = Math.max(size.x, size.y, size.z, 1);
 
-      search.addEventListener("input", renderList);
+            const fov = THREE.MathUtils.degToRad(camera.fov);
+            const fitHeightDistance = maxDim / (2 * Math.tan(fov / 2));
+            const fitWidthDistance = fitHeightDistance / Math.max(camera.aspect, 0.5);
+            const distance = paddingFactor * Math.max(fitHeightDistance, fitWidthDistance);
 
-      // ======================================
-      // 25. LOAD THE GLB MODEL
-      // ======================================
+            const dir = new THREE.Vector3().subVectors(camera.position, controls.target);
+            if (dir.lengthSq() < 0.0001) {
+                dir.set(0.5, 0.6, 1);
+            }
+            dir.normalize();
 
-      const loader = new GLTFLoader();
+            desiredTargetPos.copy(center);
+            desiredCameraPos.copy(center).addScaledVector(dir, distance);
+            isTransitioningCamera = true;
+        }
 
-      loader.load(
-        MODEL_URL,
+        function applyAssetFilter(rawAsset) {
+            if (!warehouseModel) return;
 
-        (gltf) => {
-          warehouse = gltf.scene;
+            clearHighlights();
 
-          scene.add(warehouse);
+            const decodedAsset = decodeURIComponent(rawAsset || "").trim();
+            if (!decodedAsset || decodedAsset.toUpperCase() === "ALL") {
+                return;
+            }
 
-          buildRecords();
+            const targetKey = normalizeName(decodedAsset);
+            if (!targetKey) return;
 
-          fitCamera(warehouse);
+            const exactMatches = [];
+            const numberedInstanceMatches = [];
 
-          status.textContent = `Loaded ${records.length} nodes`;
-        },
+            warehouseModel.traverse((child) => {
+                if (!child.isMesh) return;
+                const score = getMatchScore(child, targetKey);
+                if (score === 3) exactMatches.push(child);
+                else if (score === 2) numberedInstanceMatches.push(child);
+            });
 
-        (xhr) => {
-          if (xhr.total) {
-            const percent = Math.round((xhr.loaded / xhr.total) * 100);
+            const matchedObjects = exactMatches.length > 0 ? exactMatches : numberedInstanceMatches;
 
-            status.textContent = `Loading ${percent}%`;
-          } else {
-            status.textContent = `Loading ${Math.round(
-              xhr.loaded / 1024 / 1024,
-            )} MB`;
-          }
-        },
+            if (matchedObjects.length > 0) {
+                const focusBox = new THREE.Box3();
 
-        (error) => {
-          console.error("GLB loading error:", error);
+                matchedObjects.forEach((mesh) => {
+                    const originalMaterial = mesh.material;
+                    mesh.material = Array.isArray(originalMaterial)
+                        ? originalMaterial.map(applyEmissiveHighlight)
+                        : applyEmissiveHighlight(originalMaterial);
 
-          status.textContent = "Failed to load model";
+                    highlightedMeshes.push({ mesh, originalMaterial });
+                    focusBox.expandByObject(mesh);
+                });
 
-          details.textContent =
-            "Check the model path, GLB format and browser console.";
-        },
-      );
+                zoomToBox(focusBox, 1.8);
+                console.log(`Highlighted & zooming to ${matchedObjects.length} mesh(es) for asset:`, decodedAsset);
+            } else {
+                const availableNames = [];
+                warehouseModel.traverse((node) => {
+                    if (node.name && node.name.trim() !== "") {
+                        availableNames.push(cleanInstanceName(node.name));
+                    }
+                });
+                console.warn("No exact/instance 3D match found for:", decodedAsset);
+                console.log("Available cleaned node names:", [...new Set(availableNames)].slice(0, 60));
+            }
+        }
 
-      // ======================================
-      // 26. RESPONSIVE VIEWPORT
-      // ======================================
+        // 3. Load the GLB File and soften floor specular reflections
+        const loader = new THREE.GLTFLoader();
+        loader.load(
+            'Warehouse-optimized.glb',
+            function (gltf) {
+                warehouseModel = gltf.scene;
 
-      function resize() {
-        const width = viewer.clientWidth;
+                warehouseModel.traverse((child) => {
+                    if (child.isMesh && child.material) {
+                        const mats = Array.isArray(child.material) ? child.material : [child.material];
+                        mats.forEach((mat) => {
+                            const nameLower = (child.name || "").toLowerCase();
+                            if (nameLower.includes("floor") || nameLower.includes("slab") || nameLower.includes("ground")) {
+                                if ("roughness" in mat) mat.roughness = Math.max(mat.roughness ?? 0.8, 0.9);
+                                if ("metalness" in mat) mat.metalness = 0.0;
+                            }
+                        });
+                    }
+                });
 
-        const height = viewer.clientHeight;
+                scene.add(warehouseModel);
 
-        if (!width || !height) return;
+                const box = new THREE.Box3().setFromObject(warehouseModel);
+                const center = box.getCenter(new THREE.Vector3());
+                const size = box.getSize(new THREE.Vector3());
 
-        camera.aspect = width / height;
+                const maxDim = Math.max(size.x, size.y, size.z);
+                camera.position.set(center.x, center.y + maxDim * 0.35, center.z + maxDim * 0.72);
+                controls.target.copy(center);
+                controls.update();
 
-        camera.updateProjectionMatrix();
+                const params = new URLSearchParams(window.location.search);
+                const initialAsset = params.get("asset");
+                if (initialAsset) {
+                    applyAssetFilter(initialAsset);
+                }
+            },
+            undefined,
+            function (error) {
+                console.log('Error loading GLB:', error);
+            }
+        );
 
-        renderer.setSize(width, height);
-      }
+        // 4. Click Interaction with Deep Ancestor Chain Scanning & Exact-First Matching
+        window.addEventListener('click', onPointerDown, false);
 
-      new ResizeObserver(resize).observe(viewer);
+        function onPointerDown(event) {
+            mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
+            mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
 
-      resize();
+            raycaster.setFromCamera(mouse, camera);
+            if (!warehouseModel) return;
 
-      // ======================================
-      // 27. RENDER ANIMATION
-      // ======================================
+            const intersects = raycaster.intersectObjects(warehouseModel.children, true);
 
-      function animate() {
-        requestAnimationFrame(animate);
+            if (intersects.length > 0) {
+                const hitObject = intersects[0].object;
+                const namesInChain = getAncestorChain(hitObject);
 
-        controls.update();
+                console.log("=== Clicked Node Chain ===", namesInChain);
 
-        renderer.render(scene, camera);
-      }
+                let matchedRecord = null;
+                let resolvedName = "Unknown Asset";
 
-      animate();
+                for (const name of namesInChain) {
+                    const cleanNorm = normalizeName(name);
+                    matchedRecord = warehouseData.find((d) => normalizeName(d.Machine) === cleanNorm);
+                    if (matchedRecord) {
+                        resolvedName = matchedRecord.Machine;
+                        break;
+                    }
+                }
+
+                if (!matchedRecord) {
+                    for (const name of namesInChain) {
+                        const cleanedLower = cleanInstanceName(name).toLowerCase();
+                        if (!cleanedLower) continue;
+                        matchedRecord = warehouseData.find((d) => {
+                            const machineLower = d.Machine.toLowerCase();
+                            return cleanedLower === machineLower ||
+                                   cleanedLower.includes(machineLower) ||
+                                   machineLower.includes(cleanedLower);
+                        });
+                        if (matchedRecord) {
+                            resolvedName = matchedRecord.Machine;
+                            break;
+                        }
+                    }
+                }
+
+                if (!matchedRecord) {
+                    const fallbackName = [...namesInChain]
+                        .map((n) => cleanInstanceName(n))
+                        .reverse()
+                        .find((n) =>
+                            n &&
+                            !n.toLowerCase().startsWith("assembly") &&
+                            !n.toLowerCase().startsWith("geom") &&
+                            !n.toLowerCase().startsWith("group") &&
+                            !n.toLowerCase().startsWith("untitled") &&
+                            !n.toLowerCase().startsWith("mesh") &&
+                            !n.toLowerCase().includes("sketchupdwg")
+                        ) || cleanInstanceName(namesInChain[0]) || "Standard Asset";
+
+                    resolvedName = fallbackName;
+                }
+
+                console.log("Resolved Machine Name for Power BI Link:", resolvedName);
+            }
+        }
+
+        // Handle window resizing
+        window.addEventListener('resize', onWindowResize, false);
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        // 5. Animation Loop with Smooth Camera Zoom Interpolation
+        function animate() {
+            requestAnimationFrame(animate);
+
+            if (isTransitioningCamera) {
+                camera.position.lerp(desiredCameraPos, 0.08);
+                controls.target.lerp(desiredTargetPos, 0.08);
+
+                if (
+                    camera.position.distanceTo(desiredCameraPos) < 0.05 &&
+                    controls.target.distanceTo(desiredTargetPos) < 0.05
+                ) {
+                    camera.position.copy(desiredCameraPos);
+                    controls.target.copy(desiredTargetPos);
+                    isTransitioningCamera = false;
+                }
+            }
+
+            controls.update();
+            renderer.render(scene, camera);
+        }
+        animate();
     </script>
-  </body>
+</body>
 </html>
